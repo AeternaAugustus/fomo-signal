@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fomo Signal">
+<meta name="theme-color" content="#0f141c">
+<title>Fomo Signal</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one thumb-friendly column — check a coin (paste / screenshot), its card, your positions, hot list. Single dark look by choice. */
+:root{
+  --bg:#0f141c; --panel:#161d28; --line:#253042; --fg:#dde4ee; --muted:#8693a7;
+  --accent:#f0b44c; --up:#3ecf8e; --down:#f06464;
+  --f-display:"Space Grotesk",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--f-body);-webkit-text-size-adjust:100%}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--panel);z-index:10}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;align-items:center;gap:8px;background:var(--panel);border-bottom:1px solid var(--line);
+  padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px))}
+.top h1{font:700 18px var(--f-display);margin:0;flex:1}
+.top h1 span{color:var(--accent)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.dot.live{background:var(--up);box-shadow:0 0 6px var(--up)}
+main{display:flex;flex-direction:column;gap:14px;padding-block:14px calc(24px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:560px;margin:0 auto}
+button,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;min-height:44px}
+input{font-size:16px} /* stops iOS zooming in */
+button{cursor:pointer}
+button:active{transform:scale(.98)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:disabled{opacity:.55}
+.primary{background:var(--accent);color:#1a1405;border-color:var(--accent);font-weight:600}
+.row{display:flex;gap:8px}
+.row input{flex:1;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hint{color:var(--muted);font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.coinhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.coinhead b{font:700 24px var(--f-display)}
+.coinhead small{color:var(--muted)}
+.price{font:500 20px var(--f-mono);font-variant-numeric:tabular-nums;margin-left:auto}
+.sig{display:flex;align-items:center;gap:10px}
+.pill{display:inline-block;padding:5px 14px;border-radius:999px;font:700 16px var(--f-display);letter-spacing:.06em}
+.p-buy{background:rgba(62,207,142,.15);color:var(--up);border:1px solid rgba(62,207,142,.45)}
+.p-watch{background:rgba(240,180,76,.12);color:var(--accent);border:1px solid rgba(240,180,76,.4)}
+.p-avoid{background:rgba(134,147,167,.1);color:var(--muted);border:1px solid var(--line)}
+.p-sell{background:rgba(240,100,100,.18);color:var(--down);border:1px solid rgba(240,100,100,.5)}
+.p-hold{background:rgba(62,207,142,.08);color:var(--up);border:1px solid rgba(62,207,142,.3)}
+.small{font-size:12px;padding:2px 10px}
+.meter{flex:1;height:7px;background:var(--line);border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;width:var(--w);background:var(--c)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.grid div{background:var(--bg);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}
+.grid small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+.grid span{font:500 13px var(--f-mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)}
+ul.why{margin:0;padding-left:18px;color:#c5cfdc;font-size:14px}
+ul.why li{margin:3px 0}
+.alts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.alts button{font-size:13px;padding:6px 10px;min-height:36px}
+.buyform{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.buyform label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px;min-width:0}
+.buyform input{width:100%}
+.buyform button{grid-column:1/-1}
+h2{font:600 13px var(--f-display);margin:6px 0 0;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.list{display:flex;flex-direction:column;gap:8px}
+.item{display:grid;grid-template-columns:1fr auto;gap:2px 10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;text-align:left;width:100%}
+.item .r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.item.sell{border-color:rgba(240,100,100,.6)}
+.banner{position:sticky;top:calc(env(safe-area-inset-top,0px) + 60px);z-index:4;background:#2a1416;border:1px solid rgba(240,100,100,.6);color:#ffd5d5;border-radius:12px;padding:12px 14px;font-weight:500}
+.banner.good{background:#10261c;border-color:rgba(62,207,142,.6);color:#c9f5df}
+.notice{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}
+a{color:var(--accent)}
+.err{color:var(--down)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}button:active{transform:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="dot" id="dot"></span>
+  <h1>Fomo <span>Signal</span></h1>
+</div>
+
+<main>
+  <div id="banner" class="banner" hidden></div>
+
+  <section class="card">
+    <div class="row">
+      <input id="q" placeholder="Address, link or $ticker" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="checkBtn" class="primary">Check</button>
+    </div>
+    <div class="two">
+      <button id="pasteBtn">Paste &amp; check</button>
+      <button id="shotBtn">Read a screenshot</button>
+    </div>
+    <input id="shotFile" type="file" accept="image/*" hidden>
+    <div class="hint" id="msg">In Fomo, copy the coin's contract address (or take a screenshot of the coin page), then come back here.</div>
+  </section>
+
+  <div id="coin" class="card" hidden></div>
+
+  <h2>Your Fomo positions</h2>
+  <div id="positions" class="list"></div>
+
+  <h2>Hot right now on Fomo's chains</h2>
+  <div id="hot" class="list"><div class="hint">Loading…</div></div>
+
+  <div class="notice">Signals come from fixed rules (buy pressure, momentum, liquidity, stop-loss and trailing stop). Screenshot reading only works out which coin it is. You place every trade in Fomo yourself. iPhone only lets this page check prices while it's open, so keep it open (or come back to it) for sell alerts. Small coins can drop to zero fast. Not financial advice.
+    <br><span id="status"></span></div>
+</main>
+
+<script>
+"use strict";
+const CHAINS={solana:"Solana",base:"Base",bsc:"BNB Chain",monad:"Monad"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const ADDR=/0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}/;
+
+let S={focus:null,positions:[]};
+try{S={...S,...JSON.parse(localStorage.getItem("fomoSignalPhone")||"{}")}}catch{}
+const save=()=>{try{localStorage.setItem("fomoSignalPhone",JSON.stringify(S))}catch{}};
+const live=new Map();
+
+function fmtPx(p){if(p==null||isNaN(p))return"–";if(p>=1000)return"$"+p.toLocaleString(undefined,{maximumFractionDigits:0});if(p>=1)return"$"+p.toFixed(3);return"$"+Number(p.toPrecision(4))}
+function fmtUsd(n){if(n==null||isNaN(n))return"–";const a=Math.abs(n);if(a>=1e9)return"$"+(n/1e9).toFixed(2)+"B";if(a>=1e6)return"$"+(n/1e6).toFixed(2)+"M";if(a>=1e4)return"$"+(n/1e3).toFixed(1)+"k";return(n<0?"-$":"$")+a.toFixed(2)}
+const pct=v=>v==null||isNaN(v)?'<span class="muted">–</span>':`<span class="${v>=0?"up":"down"}">${v>=0?"+":""}${v.toFixed(1)}%</span>`;
+function msg(t,isErr){$("msg").className=isErr?"hint err":"hint";$("msg").textContent=t}
+async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(r.status===429?"rate limited, try again in a minute":"HTTP "+r.status);return r.json()}
+
+// ---------- rules (same as the PC scanner and overlay) ----------
+function analyzePair(p){
+  const pc=p.priceChange||{},liq=p.liquidity?.usd||0,vol=p.volume||{},tx=p.txns||{};
+  const fdv=p.marketCap||p.fdv||0,created=p.pairCreatedAt||Date.now();
+  const b=tx.h1?.buys||0,s=tx.h1?.sells||0,ratio=(b+s)?b/(b+s):0.5;
+  const m5=pc.m5??0,h1=pc.h1??0,h6=pc.h6??0,h24=pc.h24??0,ageH=(Date.now()-created)/36e5;
+  const reject=[];
+  if(liq<40000)reject.push("liquidity under $40k");
+  if((vol.h24||0)<75000)reject.push("24h volume under $75k");
+  if(ageH<6)reject.push("pair under 6 hours old");
+  if(fdv<100000)reject.push("market value under $100k");
+  if(h24<-50)reject.push("down over 50% today");
+  let sc=0;const why=[];
+  if(ratio>0.6){sc+=25;why.push(`${Math.round(ratio*100)}% of trades this hour are buys`)}else if(ratio>0.55){sc+=20;why.push("more buyers than sellers")}else if(ratio<0.45){sc-=20;why.push("sellers dominate this hour")}
+  if(h1>=2&&h1<=30){sc+=20;why.push("rising steadily this hour")}else if(h1>60){sc-=10;why.push("vertical pump, late to chase")}else if(h1<-5){sc-=15;why.push("falling this hour")}
+  if(h6>0)sc+=15;else why.push("6h trend is down");
+  if(h24>0)sc+=10;
+  if(m5>=-2)sc+=10;else if(m5<-5){sc-=20;why.push("dumping in the last 5 min")}
+  if(fdv&&liq/fdv>0.05)sc+=10;else why.push("thin liquidity for its size");
+  const avgH=(vol.h24||0)/24;if(avgH&&(vol.h1||0)>avgH*1.5){sc+=10;why.push("volume spike right now")}
+  sc=clamp(sc,0,100);
+  const signal=reject.length?"AVOID":sc>=70?"BUY":sc>=50?"WATCH":"AVOID";
+  let exit=null;
+  if(m5<-8)exit=`dumping ${m5.toFixed(1)}% in 5 minutes`;
+  else if(ratio<0.4&&b+s>20)exit="sellers taking over (under 40% buys this hour)";
+  return{key:p.chainId+":"+p.baseToken.address,chain:p.chainId,addr:p.baseToken.address,sym:p.baseToken.symbol||"?",name:p.baseToken.name||"",
+    price:+p.priceUsd,m5,h1,h6,h24,liq,vol24:vol.h24||0,buys:b,sells:s,fdv,ageH,url:p.url,score:sc,signal,reject,
+    why:reject.length?reject.map(r=>"Rejected: "+r):why,exit};
+}
+const weight=p=>Math.log10((p.volume?.h24||0)+1)+0.5*Math.log10(Math.min(p.liquidity?.usd||0,(p.volume?.h24||0)*20+1e4)+1);
+function bestPairs(pairs){const by=new Map();for(const p of pairs||[]){if(!CHAINS[p.chainId]||!p.baseToken?.address)continue;
+  const k=p.chainId+":"+p.baseToken.address,c=by.get(k);if(!c||weight(p)>weight(c))by.set(k,p)}return[...by.values()]}
+
+// ---------- finding the coin ----------
+const STOP=new Set(("BUY SELL USD USDC USDT SOL WSOL ETH WETH BNB WBNB MON BASE MC FDV VOL LIQ TX TXNS HOLDERS 1H 6H 24H 5M 1M 15M 4H 1D 7D 1W ALL MAX APP NEW HOME "+
+  "TRADE SWAP CHART PRICE MARKET CAP OK AM PM PNL MIN LIVE TOP HOT FEED FOR YOU AND THE NFA API ID UI AI LTE 5G 4G GMT UTC USA LOG IN OUT ON OFF YES NO").split(" "));
+function extractCoin(lines){
+  const all=lines.map(l=>l.t).join(" ");
+  const address=(all.match(new RegExp(ADDR.source,"g"))||[]).find(a=>a.startsWith("0x")||/[a-z]/.test(a)&&/[A-Z]/.test(a)&&/\d/.test(a))||"";
+  const cand=new Map();
+  for(const l of lines)for(const raw of l.t.split(/\s+/)){
+    const w=raw.replace(/[,:;()\[\]|·•]+$/g,"").replace(/^[([]/,"");
+    let sym=null,bonus=0;
+    if(/^\$[A-Za-z][A-Za-z0-9]{1,11}$/.test(w)){sym=w.slice(1);bonus=4}
+    else if(/^[A-Z][A-Z0-9]{1,9}$/.test(w)&&/[A-Z]{2}/.test(w)){sym=w;bonus=1}
+    if(!sym||STOP.has(sym.toUpperCase()))continue;
+    const k=sym.toUpperCase();cand.set(k,(cand.get(k)||0)+bonus+l.h/8);
+  }
+  const symbols=[...cand.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4).map(e=>e[0]);
+  const names=[];
+  for(const l of [...lines].sort((a,b)=>b.h-a.h).slice(0,8)){
+    const w=l.t.split(/[\s·•|]+/)[0]?.replace(/[^A-Za-z0-9]/g,"");
+    if(w&&w.length>=3&&w.length<=24&&/[a-z]/.test(w)&&!STOP.has(w.toUpperCase())&&!symbols.includes(w.toUpperCase())&&!names.includes(w))names.push(w);
+  }
+  let price=null,ph=0;
+  for(const l of lines){ // the biggest "$number" that isn't a $26M / $1.2K style total
+    for(const m of l.t.matchAll(/\$\s?(\d[\d,]*\.?\d*|\.\d+)\s?([KkMmBb])?/g)){
+      if(m[2]||l.h<=ph)continue;const v=parseFloat(m[1].replace(/,/g,""));if(v>0){price=v;ph=l.h}
+    }
+  }
+  return{address,symbols,names:names.slice(0,2),price};
+}
+async function identify(info){
+  const sp=+info.price||0;
+  const search=q=>getJSON("https://api.dexscreener.com/latest/dex/search?q="+encodeURIComponent(q)).then(r=>r.pairs||[]).catch(()=>[]);
+  const norm=s=>String(s||"").replace(/^\$/,"").toUpperCase();
+  const near=p=>sp>0&&Math.abs(Math.log((+p.priceUsd||1e-12)/sp))<Math.log(1.3);
+  const tot=new Map();
+  const rank=p=>(near(p)?1000:0)+Math.log10((tot.get(p.chainId+":"+p.baseToken.address)||0)+1)+0.3*weight(p);
+  const searchAll=async qs=>{const pairs=(await Promise.all(qs.map(search))).flat();
+    for(const p of pairs){if(!p.baseToken?.address)continue;const k=p.chainId+":"+p.baseToken.address;tot.set(k,(tot.get(k)||0)+(p.volume?.h24||0))}return pairs};
+  let cands=[];
+  if(info.address)cands=bestPairs(await searchAll([info.address])).filter(p=>p.baseToken.address.toLowerCase()===info.address.toLowerCase());
+  for(const sym of info.symbols||[]){
+    if(cands.length)break;
+    cands=bestPairs(await searchAll([sym,"$"+sym,...(info.names||[])])).filter(p=>norm(p.baseToken.symbol)===norm(sym));
+  }
+  if(!cands.length){msg(`Couldn't find ${info.address?"that address":(info.symbols||[]).slice(0,2).join(" / ")||"that coin"} on Solana, Base, BNB Chain or Monad. Try its contract address.`,true);return}
+  cands.sort((a,b)=>rank(b)-rank(a));
+  const a=analyzePair(cands[0]);live.set(a.key,a);
+  S.focus={key:a.key,alts:cands.slice(1,4).map(p=>({chain:p.chainId,addr:p.baseToken.address,sym:p.baseToken.symbol,vol:p.volume?.h24||0}))};
+  lastFocusSignal=a.signal;save();render();
+  const off=sp>0?Math.abs(a.price/sp-1):0;
+  msg(off>0.15?`Found ${a.sym}, but its price is ${(off*100).toFixed(0)}% off your screenshot. Check it's the right coin below.`:`Found ${a.sym}. Watching it live.`,off>0.15);
+  $("coin").scrollIntoView({behavior:"smooth",block:"start"});
+}
+async function checkText(text){
+  const q=String(text||"").trim();if(!q){msg("Nothing to check. Paste an address, link or ticker.",true);return}
+  const addr=q.match(ADDR)?.[0];
+  msg("Looking it up…");
+  const word=q.replace(/^https?:\/\/\S+/,"").trim().replace(/^\$/,"");
+  try{await identify(addr?{address:addr}:{symbols:[word.toUpperCase().slice(0,20)],names:[word.slice(0,24)]})}
+  catch(e){msg("Lookup failed: "+e.message,true)}
+}
+
+// ---------- screenshot reading (text recognition runs on the phone) ----------
+let ocrWorker=null;
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("couldn't load the text reader"));document.head.append(s)})}
+async function readShot(file){
+  const btn=$("shotBtn");btn.disabled=true;
+  try{
+    if(!ocrWorker){msg("Loading the text reader (first time only, about 10 MB)…");
+      if(!window.Tesseract)await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js");
+      ocrWorker=await Tesseract.createWorker("eng")}
+    msg("Reading your screenshot…");
+    const {data}=await ocrWorker.recognize(file);
+    const lines=(data.lines||[]).map(l=>({t:l.text.trim(),h:(l.bbox?.y1-l.bbox?.y0)||10})).filter(l=>l.t);
+    const info=extractCoin(lines);
+    if(!info.address&&!info.symbols.length){msg("Couldn't spot a coin name in that screenshot. Try one of the coin's own page, or paste its address.",true);return}
+    msg(`Spotted ${info.address?"an address":"$"+info.symbols[0]} — looking it up…`);
+    await identify(info);
+  }catch(e){msg("Couldn't read the screenshot: "+e.message,true)}
+  finally{btn.disabled=false;$("shotFile").value=""}
+}
+
+// ---------- live refresh ----------
+async function refresh(){
+  const keys=new Set();if(S.focus)keys.add(S.focus.key);for(const p of S.positions)keys.add(p.key);
+  if(!keys.size){$("dot").classList.add("live");return}
+  const by={};for(const k of keys){const i=k.indexOf(":");(by[k.slice(0,i)]??=[]).push(k.slice(i+1))}
+  try{
+    for(const[c,addrs]of Object.entries(by)){
+      const r=await getJSON(`https://api.dexscreener.com/tokens/v1/${c}/${addrs.join(",")}`);
+      for(const p of bestPairs(r)){const a=analyzePair(p);live.set(a.key,a)}
+    }
+    for(const p of S.positions)evaluate(p);
+    $("dot").classList.add("live");$("status").textContent="Live · updated "+new Date().toLocaleTimeString();
+  }catch(e){$("dot").classList.remove("live");$("status").textContent="Live data paused: "+e.message}
+  save();render();
+}
+async function loadHot(){
+  try{
+    const lists=await Promise.allSettled(["token-boosts/top/v1","token-boosts/latest/v1","token-profiles/latest/v1"].map(p=>getJSON("https://api.dexscreener.com/"+p)));
+    const want=new Map();
+    for(const r of lists)if(r.status==="fulfilled"&&Array.isArray(r.value))for(const t of r.value)if(CHAINS[t.chainId]&&t.tokenAddress)want.set(t.chainId+":"+t.tokenAddress,1);
+    const by={};for(const k of want.keys()){const i=k.indexOf(":");(by[k.slice(0,i)]??=[]).push(k.slice(i+1))}
+    const out=[];
+    for(const[c,addrs]of Object.entries(by))for(let i=0;i<addrs.length;i+=30){
+      try{const r=await getJSON(`https://api.dexscreener.com/tokens/v1/${c}/${addrs.slice(i,i+30).join(",")}`);for(const p of bestPairs(r))out.push(analyzePair(p))}catch{}
+    }
+    for(const a of out)if(!live.has(a.key))live.set(a.key,a);
+    const pass=out.filter(a=>!a.reject.length).sort((a,b)=>b.score-a.score).slice(0,8);
+    $("hot").innerHTML=pass.length?pass.map(a=>`<button class="item" data-key="${esc(a.key)}"><div><b>${esc(a.sym)}</b> <span class="pill p-${a.signal.toLowerCase()} small">${a.signal}</span></div><div class="r">${fmtPx(a.price)}</div>
+      <div class="muted">${esc(CHAINS[a.chain])} · score ${a.score} · liq ${fmtUsd(a.liq)}</div><div class="r">${pct(a.h1)} 1h</div></button>`).join(""):
+      `<div class="hint">None of the ${out.length} trending coins pass the safety filters right now. Most promoted coins are risky.</div>`;
+  }catch{$("hot").innerHTML='<div class="hint">Couldn’t load trending coins.</div>'}
+}
+
+// ---------- positions ----------
+function addPosition(a,usd,entry){
+  S.positions.push({id:Date.now(),key:a.key,sym:a.sym,chain:a.chain,entry,cost:usd,qty:usd/entry,stop:entry*0.85,stopPct:0.15,targetPct:0.30,trailPct:0.12,
+    high:entry,last:a.price,liq0:a.liq,trail:false,status:"HOLD",reason:""});
+  save();render();alertUser(`Watching your ${a.sym} buy at ${fmtPx(entry)}. Stop ${fmtPx(entry*0.85)}, target ${fmtPx(entry*1.3)}.`,true);
+}
+function evaluate(p){
+  const a=live.get(p.key);if(!a)return;
+  const px=a.price;p.last=px;p.high=Math.max(p.high,px);const ch=px/p.entry-1;
+  if(ch>=p.stopPct&&p.stop<p.entry)p.stop=p.entry;
+  if(ch>=p.targetPct&&!p.trail){p.trail=true;alertUser(`${p.sym} hit its +30% target. A trailing stop now follows the peak.`,true)}
+  let reason=null;
+  if(px<=p.stop)reason=p.stop>=p.entry?"fell back to your break-even stop":"stop-loss hit (−15%)";
+  else if(p.trail&&px<=p.high*(1-p.trailPct))reason="dropped 12% from its peak after hitting target";
+  else if(a.exit)reason=a.exit;
+  else if(p.liq0&&a.liq<p.liq0*0.7)reason="liquidity pulled 30%+ (possible rug)";
+  const was=p.status;p.status=reason?"SELL":"HOLD";p.reason=reason||"";
+  if(reason&&was!=="SELL")alertUser(`SELL signal: ${p.sym}: ${reason}. Now ${fmtPx(px)} (${ch>=0?"+":""}${(ch*100).toFixed(1)}%).`);
+}
+
+// ---------- alerts (in-page; iPhone pages can't alert while closed) ----------
+let actx,lastFocusSignal=null,bannerTimer;
+function beep(){try{actx??=new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=0.1;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+0.3)}catch{}}
+function alertUser(text,good){const b=$("banner");b.textContent=text;b.className="banner"+(good?" good":"");b.hidden=false;beep();
+  try{navigator.vibrate?.(200)}catch{}clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>b.hidden=true,good?6000:20000);
+  try{if("Notification"in window&&Notification.permission==="granted")new Notification("Fomo Signal",{body:text})}catch{}}
+$("banner").onclick=()=>$("banner").hidden=true;
+
+// ---------- render ----------
+function render(){
+  const f=S.focus&&live.get(S.focus.key);const el=$("coin");
+  if(!f){el.hidden=true}else{
+    el.hidden=false;
+    if(lastFocusSignal&&lastFocusSignal!==f.signal&&f.signal==="BUY")alertUser(`${f.sym} just turned BUY (score ${f.score}).`,true);
+    lastFocusSignal=f.signal;
+    const col=f.signal==="BUY"?"var(--up)":f.signal==="WATCH"?"var(--accent)":"var(--muted)";
+    const held=S.positions.some(p=>p.key===f.key);
+    el.innerHTML=`<div class="coinhead"><b>${esc(f.sym)}</b><small>${esc(CHAINS[f.chain])} · ${f.ageH<48?f.ageH.toFixed(0)+"h":(f.ageH/24).toFixed(0)+"d"} old</small><span class="price">${fmtPx(f.price)}</span></div>
+      <div class="sig"><span class="pill p-${f.signal.toLowerCase()}">${f.signal}</span><div class="meter"><i style="--w:${f.score}%;--c:${col}"></i></div><span class="muted">${f.score}/100</span></div>
+      <div class="grid"><div><small>5m</small><span>${pct(f.m5)}</span></div><div><small>1h</small><span>${pct(f.h1)}</span></div><div><small>6h</small><span>${pct(f.h6)}</span></div><div><small>24h</small><span>${pct(f.h24)}</span></div>
+      <div><small>Liquidity</small><span>${fmtUsd(f.liq)}</span></div><div><small>Vol 24h</small><span>${fmtUsd(f.vol24)}</span></div><div><small>Buys 1h</small><span class="up">${f.buys}</span></div><div><small>Sells 1h</small><span class="down">${f.sells}</span></div></div>
+      <ul class="why">${f.why.map(w=>`<li>${esc(w)}</li>`).join("")||"<li>No strong signals either way</li>"}</ul>
+      ${held?`<div class="hint">You hold this. Sell alerts are below.</div>`:`<form class="buyform" id="buyForm"><label for="buyAmt">Spent (USD)<input id="buyAmt" type="number" inputmode="decimal" min="0" step="any" required></label><label for="buyPx">Your buy price<input id="buyPx" type="number" inputmode="decimal" min="0" step="any" value="${f.price}" required></label><button class="primary">I bought this in Fomo</button></form>`}
+      ${S.focus.alts?.length?`<div class="hint">Not the right coin?<div class="alts">${S.focus.alts.map((x,i)=>`<button data-alt="${i}">${esc(x.sym)} · ${esc(CHAINS[x.chain])} · ${fmtUsd(x.vol)} vol</button>`).join("")}</div></div>`:""}
+      <a href="${f.url?.startsWith("https://")?esc(f.url):"#"}" target="_blank" rel="noopener">Open chart</a>`;
+  }
+  const ps=S.positions;
+  $("positions").innerHTML=ps.length?ps.map(p=>{const ch=(p.last??p.entry)/p.entry-1;return`<div class="item ${p.status==="SELL"?"sell":""}">
+    <div><b>${esc(p.sym)}</b> <span class="pill p-${p.status.toLowerCase()} small">${p.status}</span></div><div class="r">${pct(ch*100)}</div>
+    <div class="muted">${esc(p.reason||`Stop ${fmtPx(p.stop)} · ${p.trail?"trailing":"target "+fmtPx(p.entry*(1+p.targetPct))}`)}</div><div class="r">${fmtUsd(p.qty*(p.last??p.entry))}</div>
+    <div class="muted">In at ${fmtPx(p.entry)} · now ${fmtPx(p.last)}</div><div class="r"><button data-sold="${p.id}" class="small" style="min-height:32px">I sold it</button></div></div>`}).join(""):
+    `<div class="hint">None yet. After you buy in Fomo, tap “I bought this in Fomo” on the coin's card. This page then tells you when its rules say sell.</div>`;
+}
+
+// ---------- events ----------
+$("checkBtn").onclick=()=>checkText($("q").value);
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")checkText($("q").value)});
+$("pasteBtn").onclick=async()=>{try{const t=await navigator.clipboard.readText();$("q").value=t;checkText(t)}catch{msg("Your phone blocked pasting here. Tap the box above, choose Paste, then Check.",true);$("q").focus()}};
+$("shotBtn").onclick=()=>{beep();$("shotFile").click()};
+$("shotFile").onchange=e=>{const f=e.target.files?.[0];if(f)readShot(f)};
+document.addEventListener("submit",e=>{if(e.target.id!=="buyForm")return;e.preventDefault();
+  const f=live.get(S.focus?.key),amt=+$("buyAmt").value,px=+$("buyPx").value;if(f&&amt>0&&px>0)addPosition(f,amt,px)});
+document.addEventListener("click",async e=>{
+  const alt=e.target.closest("[data-alt]");if(alt){const x=S.focus.alts[+alt.dataset.alt];if(x)await identify({address:x.addr}).catch(er=>msg(er.message,true));return}
+  const sold=e.target.closest("[data-sold]");if(sold){S.positions=S.positions.filter(p=>String(p.id)!==sold.dataset.sold);save();render();return}
+  const hot=e.target.closest("[data-key]");if(hot){const a=live.get(hot.dataset.key);if(a){S.focus={key:a.key,alts:[]};lastFocusSignal=a.signal;save();render();$("coin").scrollIntoView({behavior:"smooth"})}}
+});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){refresh();}});
+
+render();refresh();loadHot();
+setInterval(()=>{if(!document.hidden)refresh()},20000);
+setInterval(()=>{if(!document.hidden)loadHot()},120000);
+</script>
+</body>
+</html>
