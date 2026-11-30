@@ -11,7 +11,7 @@
 <title>Fomo Signal</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
-/* Layout: one thumb-friendly column — check a coin (paste / screenshot), its card, your positions, hot list. Single dark look by choice. */
+/* Layout: one thumb-friendly column — check a coin (paste / screenshot), its card, your positions, buy list. Single dark look by choice. */
 :root{
   --bg:#0f141c; --panel:#161d28; --line:#253042; --fg:#dde4ee; --muted:#8693a7;
   --accent:#f0b44c; --up:#3ecf8e; --down:#f06464;
@@ -109,8 +109,9 @@ a{color:var(--accent)}
   <h2>Your Fomo positions</h2>
   <div id="positions" class="list"></div>
 
-  <h2>Hot right now on Fomo's chains</h2>
-  <div id="hot" class="list"><div class="hint">Loading…</div></div>
+  <h2>Buy signals now <span id="buyCount"></span></h2>
+  <div class="hint" id="buyNote">Scanning the market…</div>
+  <div id="hot" class="list"></div>
 
   <div class="notice">Signals come from fixed rules (buy pressure, momentum, liquidity, stop-loss and trailing stop). Screenshot reading only works out which coin it is. You place every trade in Fomo yourself. iPhone only lets this page check prices while it's open, so keep it open (or come back to it) for sell alerts. Small coins can drop to zero fast. Not financial advice.
     <br><span id="status"></span></div>
@@ -157,12 +158,48 @@ function analyzePair(p){
   const avgH=(vol.h24||0)/24;if(avgH&&(vol.h1||0)>avgH*1.5){sc+=10;why.push("volume spike right now")}
   sc=clamp(sc,0,100);
   const signal=reject.length?"AVOID":sc>=70?"BUY":sc>=50?"WATCH":"AVOID";
+  // hold window: roughly how long a coin moving this fast takes to reach the +30% target
+  const vol1h=Math.max(0.3,(Math.abs(h1)+Math.abs(h6)/Math.sqrt(6)+Math.abs(h24)/Math.sqrt(24))/3);
+  const holdH=clamp(Math.round((30/vol1h)**2),2,48);
   let exit=null;
   if(m5<-8)exit=`dumping ${m5.toFixed(1)}% in 5 minutes`;
   else if(ratio<0.4&&b+s>20)exit="sellers taking over (under 40% buys this hour)";
   return{key:p.chainId+":"+p.baseToken.address,chain:p.chainId,addr:p.baseToken.address,sym:p.baseToken.symbol||"?",name:p.baseToken.name||"",
     price:+p.priceUsd,m5,h1,h6,h24,liq,vol24:vol.h24||0,buys:b,sells:s,fdv,ageH,url:p.url,score:sc,signal,reject,
-    why:reject.length?reject.map(r=>"Rejected: "+r):why,exit};
+    why:reject.length?reject.map(r=>"Rejected: "+r):why,exit,holdH,kind:"onchain"};
+}
+function fmtHold(h){if(!h)return"–";return h<36?`${Math.max(1,Math.round(h/2))}–${Math.round(h)} hours`:`${Math.max(1,Math.round(h/48))}–${Math.round(h/24)} days`}
+
+// ---------- large coins (CoinGecko, top 500 by volume) ----------
+const STABLE=new Set("usdt usdc dai fdusd usde tusd pyusd usds busd usdd gusd usdp eurc eurt susde usd1 rlusd usdtb usdx frax lusd crvusd usdy buidl usd0 usdg xaut paxg".split(" "));
+const WRAPPED=/^(w|st|cb|we|ws|re|m|bn|lb|r)?(btc|eth|sol|bnb)$|^(steth|wsteth|weeth|reth|cbeth|meth|jitosol|msol|bnsol|wbeth|ezeth|rseth|lbtc|solvbtc|tbtc|clbtc)$/;
+function ema(a,n){const k=2/(n+1);let e=a[0];for(let i=1;i<a.length;i++)e=a[i]*k+e*(1-k);return e}
+function rsi(a,n=14){if(a.length<n+1)return 50;let g=0,l=0;for(let i=1;i<=n;i++){const d=a[i]-a[i-1];d>0?g+=d:l-=d}g/=n;l/=n;
+  for(let i=n+1;i<a.length;i++){const d=a[i]-a[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}return l===0?100:100-100/(1+g/l)}
+function stdev(a){const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)}
+function analyzeCoin(c){
+  const sym=(c.symbol||"").toLowerCase(),sp=(c.sparkline_in_7d?.price||[]).filter(x=>x>0);
+  if(sp.length<60||STABLE.has(sym)||WRAPPED.test(sym)||/wrapped|staked|bridged|usd|tokeniz|xstock|\betf\b|\bstock\b|backed|securities|robinhood token|pre-?ipo|prestocks/i.test((c.name||"")+" "+(c.id||"")))return null;
+  const prices=[...sp,c.current_price],px=c.current_price;
+  const e20=ema(prices.slice(-80),20),e50=ema(prices,50),r=rsi(prices.slice(-60));
+  const rets=[];for(let i=prices.length-48;i<prices.length;i++)rets.push(prices[i]/prices[i-1]-1);
+  const sH=Math.max(stdev(rets),0.002),hi=Math.max(...sp);
+  const h1=c.price_change_percentage_1h_in_currency??0,h24=c.price_change_percentage_24h_in_currency??0;
+  const trendUp=px>e20&&e20>e50;let s=0;const why=[];
+  if(trendUp){s+=30;why.push("uptrend (above 20h and 50h averages)")}else if(px>e50)s+=10;
+  if(r>=50&&r<=68){s+=25;why.push(`RSI ${r.toFixed(0)}: strong, not overbought`)}else if(r>75)s-=10;else if(r<40)s-=15;
+  if(h24>=1&&h24<=15)s+=15;else if(h24>25)s-=10;
+  if(h1>0)s+=10;else if(h1<-1.5)s-=10;
+  if(c.market_cap&&c.total_volume/c.market_cap>0.1){s+=10;why.push("heavy trading volume")}
+  if(px>=hi*0.98){s+=10;why.push("at its 7-day high")}
+  s=clamp(s,0,100);
+  const strong=trendUp&&r>=52&&r<70&&h1>0&&h24>=1&&px>=hi*0.97;
+  const signal=c.total_volume<1e7?"AVOID":s>=80&&strong?"BUY":s>=55?"WATCH":"AVOID";
+  const stopPct=clamp(2.5*sH*Math.sqrt(24),0.03,0.15),target=stopPct*2;
+  const pace=Math.max(((Math.abs(h24)/24)+(Math.abs(prices[prices.length-1]/prices[0]-1)*100/prices.length))/2,0.02);
+  const holdH=clamp(Math.round(target*100/pace),6,240);
+  return{key:"cg:"+c.id,kind:"major",sym:(c.symbol||"").toUpperCase(),name:c.name,price:px,h1,h24,score:s,signal,why,holdH,
+    url:"https://www.coingecko.com/en/coins/"+encodeURIComponent(c.id)};
 }
 const weight=p=>Math.log10((p.volume?.h24||0)+1)+0.5*Math.log10(Math.min(p.liquidity?.usd||0,(p.volume?.h24||0)*20+1e4)+1);
 function bestPairs(pairs){const by=new Map();for(const p of pairs||[]){if(!CHAINS[p.chainId]||!p.baseToken?.address)continue;
@@ -265,28 +302,41 @@ async function refresh(){
   }catch(e){$("dot").classList.remove("live");$("status").textContent="Live data paused: "+e.message}
   save();render();
 }
-async function loadHot(){
+let buyList=[],lastMajors=0,majorsCache=[],seenBuys=new Set(),scanning=false;
+async function scanAll(){
+  if(scanning)return;scanning=true;const found=[];
   try{
-    const lists=await Promise.allSettled(["token-boosts/top/v1","token-boosts/latest/v1","token-profiles/latest/v1"].map(p=>getJSON("https://api.dexscreener.com/"+p)));
+    const lists=await Promise.allSettled(["token-boosts/top/v1","token-boosts/latest/v1","token-profiles/latest/v1","community-takeovers/latest/v1"].map(p=>getJSON("https://api.dexscreener.com/"+p)));
     const want=new Map();
     for(const r of lists)if(r.status==="fulfilled"&&Array.isArray(r.value))for(const t of r.value)if(CHAINS[t.chainId]&&t.tokenAddress)want.set(t.chainId+":"+t.tokenAddress,1);
     const by={};for(const k of want.keys()){const i=k.indexOf(":");(by[k.slice(0,i)]??=[]).push(k.slice(i+1))}
-    const out=[];
     for(const[c,addrs]of Object.entries(by))for(let i=0;i<addrs.length;i+=30){
-      try{const r=await getJSON(`https://api.dexscreener.com/tokens/v1/${c}/${addrs.slice(i,i+30).join(",")}`);for(const p of bestPairs(r))out.push(analyzePair(p))}catch{}
+      try{const r=await getJSON(`https://api.dexscreener.com/tokens/v1/${c}/${addrs.slice(i,i+30).join(",")}`);for(const p of bestPairs(r)){const a=analyzePair(p);if(!live.has(a.key))live.set(a.key,a);found.push(a)}}catch{}
     }
-    for(const a of out)if(!live.has(a.key))live.set(a.key,a);
-    const pass=out.filter(a=>!a.reject.length).sort((a,b)=>b.score-a.score).slice(0,8);
-    $("hot").innerHTML=pass.length?pass.map(a=>`<button class="item" data-key="${esc(a.key)}"><div><b>${esc(a.sym)}</b> <span class="pill p-${a.signal.toLowerCase()} small">${a.signal}</span></div><div class="r">${fmtPx(a.price)}</div>
-      <div class="muted">${esc(CHAINS[a.chain])} · score ${a.score} · liq ${fmtUsd(a.liq)}</div><div class="r">${pct(a.h1)} 1h</div></button>`).join(""):
-      `<div class="hint">None of the ${out.length} trending coins pass the safety filters right now. Most promoted coins are risky.</div>`;
-  }catch{$("hot").innerHTML='<div class="hint">Couldn’t load trending coins.</div>'}
+    if(Date.now()-lastMajors>180000){
+      try{const m=[];for(let page=1;page<=2;page++){
+          const r=await getJSON(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=volume_desc&per_page=250&page=${page}&sparkline=true&price_change_percentage=1h,24h`);
+          for(const c of r){const a=analyzeCoin(c);if(a)m.push(a)}}
+        majorsCache=m;lastMajors=Date.now()}catch{}
+    }
+    buyList=[...found,...majorsCache].filter(a=>a.signal==="BUY").sort((a,b)=>b.score-a.score);
+    for(const a of buyList)if(!seenBuys.has(a.key)&&seenBuys.size)alertUser(`New BUY signal: ${a.sym} (score ${a.score}). Hold window ${fmtHold(a.holdH)}.`,true);
+    seenBuys=new Set(buyList.map(a=>a.key));if(!seenBuys.size)seenBuys.add("-");
+    $("buyNote").textContent=`Checked ${found.length} trending Fomo-chain coins and ${majorsCache.length} large coins at ${new Date().toLocaleTimeString()}.`;
+    $("buyCount").textContent=buyList.length?`(${buyList.length})`:"";
+    $("hot").innerHTML=buyList.length?buyList.slice(0,12).map(a=>`<div class="item"><div><b>${esc(a.sym)}</b> <span class="muted">${a.kind==="onchain"?esc(CHAINS[a.chain]):"Large coin"}</span></div><div class="r">${fmtPx(a.price)}</div>
+      <div class="muted">Score ${a.score} · hold ${esc(fmtHold(a.holdH))}</div><div class="r">${pct(a.h1)} 1h</div>
+      <div class="muted" style="grid-column:1/-1">${esc(a.why.slice(0,2).join("; "))}</div>
+      <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center">${a.kind==="onchain"?`<button class="small" data-key="${esc(a.key)}" style="min-height:34px">Show card</button>`:""}<a href="${esc(a.url?.startsWith("https://")?a.url:"#")}" target="_blank" rel="noopener">Chart</a></div></div>`).join(""):
+      `<div class="hint">No coin passes the buy rules right now. That's normal: the rules are strict on purpose, and most trending coins fail the safety filters.</div>`;
+  }catch{$("buyNote").textContent="Couldn’t scan the market. Will try again shortly."}
+  finally{scanning=false}
 }
 
 // ---------- positions ----------
 function addPosition(a,usd,entry){
   S.positions.push({id:Date.now(),key:a.key,sym:a.sym,chain:a.chain,entry,cost:usd,qty:usd/entry,stop:entry*0.85,stopPct:0.15,targetPct:0.30,trailPct:0.12,
-    high:entry,last:a.price,liq0:a.liq,trail:false,status:"HOLD",reason:""});
+    high:entry,last:a.price,liq0:a.liq,trail:false,status:"HOLD",reason:"",holdH:a.holdH||24,opened:Date.now()});
   save();render();alertUser(`Watching your ${a.sym} buy at ${fmtPx(entry)}. Stop ${fmtPx(entry*0.85)}, target ${fmtPx(entry*1.3)}.`,true);
 }
 function evaluate(p){
@@ -299,6 +349,7 @@ function evaluate(p){
   else if(p.trail&&px<=p.high*(1-p.trailPct))reason="dropped 12% from its peak after hitting target";
   else if(a.exit)reason=a.exit;
   else if(p.liq0&&a.liq<p.liq0*0.7)reason="liquidity pulled 30%+ (possible rug)";
+  else if(p.opened&&p.holdH&&!p.trail&&(Date.now()-p.opened)/36e5>p.holdH*1.5&&ch<p.targetPct/2)reason=`time stop: held past its ${fmtHold(p.holdH)} window without reaching target`;
   const was=p.status;p.status=reason?"SELL":"HOLD";p.reason=reason||"";
   if(reason&&was!=="SELL")alertUser(`SELL signal: ${p.sym}: ${reason}. Now ${fmtPx(px)} (${ch>=0?"+":""}${(ch*100).toFixed(1)}%).`);
 }
@@ -325,6 +376,7 @@ function render(){
       <div class="grid"><div><small>5m</small><span>${pct(f.m5)}</span></div><div><small>1h</small><span>${pct(f.h1)}</span></div><div><small>6h</small><span>${pct(f.h6)}</span></div><div><small>24h</small><span>${pct(f.h24)}</span></div>
       <div><small>Liquidity</small><span>${fmtUsd(f.liq)}</span></div><div><small>Vol 24h</small><span>${fmtUsd(f.vol24)}</span></div><div><small>Buys 1h</small><span class="up">${f.buys}</span></div><div><small>Sells 1h</small><span class="down">${f.sells}</span></div></div>
       <ul class="why">${f.why.map(w=>`<li>${esc(w)}</li>`).join("")||"<li>No strong signals either way</li>"}</ul>
+      <div class="hint">Hold window: <b>${esc(fmtHold(f.holdH))}</b>. Sell sooner if a sell rule fires; if it hasn't moved by the end, the time stop says sell.</div>
       ${held?`<div class="hint">You hold this. Sell alerts are below.</div>`:`<form class="buyform" id="buyForm"><label for="buyAmt">Spent (USD)<input id="buyAmt" type="number" inputmode="decimal" min="0" step="any" required></label><label for="buyPx">Your buy price<input id="buyPx" type="number" inputmode="decimal" min="0" step="any" value="${f.price}" required></label><button class="primary">I bought this in Fomo</button></form>`}
       ${S.focus.alts?.length?`<div class="hint">Not the right coin?<div class="alts">${S.focus.alts.map((x,i)=>`<button data-alt="${i}">${esc(x.sym)} · ${esc(CHAINS[x.chain])} · ${fmtUsd(x.vol)} vol</button>`).join("")}</div></div>`:""}
       <a href="${f.url?.startsWith("https://")?esc(f.url):"#"}" target="_blank" rel="noopener">Open chart</a>`;
@@ -350,11 +402,11 @@ document.addEventListener("click",async e=>{
   const sold=e.target.closest("[data-sold]");if(sold){S.positions=S.positions.filter(p=>String(p.id)!==sold.dataset.sold);save();render();return}
   const hot=e.target.closest("[data-key]");if(hot){const a=live.get(hot.dataset.key);if(a){S.focus={key:a.key,alts:[]};lastFocusSignal=a.signal;save();render();$("coin").scrollIntoView({behavior:"smooth"})}}
 });
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){refresh();}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){refresh();scanAll();}});
 
-render();refresh();loadHot();
+render();refresh();scanAll();
 setInterval(()=>{if(!document.hidden)refresh()},20000);
-setInterval(()=>{if(!document.hidden)loadHot()},120000);
+setInterval(()=>{if(!document.hidden)scanAll()},90000);
 </script>
 </body>
 </html>
